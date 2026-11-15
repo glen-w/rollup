@@ -35,3 +35,4 @@ assessments/
 
 # Local Compose preview excerpt from scripts/ci-compose-preview.sh
 ci-artifact/
+tmp/finish_mail_merge.sh

@@ -53,6 +53,25 @@ def _is_sbd_dir(entry: Path) -> bool:
     return entry.name.lower().endswith(".sbd")
 
 
+def _is_thunderbird_maildir(entry: Path) -> bool:
+    """Thunderbird IMAP-on-disk folders: ``<name>/cur/*.eml`` (and optional ``tmp/``)."""
+    if not entry.is_dir() or _is_sbd_dir(entry):
+        return False
+    try:
+        return (entry / "cur").is_dir()
+    except OSError:
+        return False
+
+
+def _maildir_message_count(maildir_root: Path) -> tuple[int | None, str | None]:
+    cur = maildir_root / "cur"
+    try:
+        count = sum(1 for p in cur.iterdir() if p.is_file() and not p.name.startswith("."))
+        return count, None
+    except OSError as exc:
+        return None, str(exc)
+
+
 def _derive_folder_name(mbox_path: Path, newsletter_root: Path) -> tuple[str, str]:
     """Preserve exact mbox basename; strip only trailing .sbd from directory parts."""
     rel = mbox_path.relative_to(newsletter_root)
@@ -121,6 +140,24 @@ def iter_mbox_files(newsletter_root: Path) -> Iterator[MboxFolder]:
             if entry.is_dir() and _is_sbd_dir(entry):
                 yield from _walk(entry)
                 continue
+            if entry.is_dir() and _is_thunderbird_maildir(entry):
+                folder_name, relative_path = _derive_folder_name(entry, newsletter_root)
+                try:
+                    cur = entry / "cur"
+                    size_bytes = sum(
+                        p.stat().st_size
+                        for p in cur.iterdir()
+                        if p.is_file() and not p.name.startswith(".")
+                    )
+                except OSError:
+                    size_bytes = 0
+                yield MboxFolder(
+                    folder_name=folder_name,
+                    relative_path=relative_path,
+                    mbox_path=entry,
+                    size_bytes=size_bytes,
+                )
+                continue
             if entry.is_dir():
                 continue
             if not entry.is_file():
@@ -181,11 +218,14 @@ def list_flat_mbox_names(
         for child in sorted(newsletter_root.iterdir()):
             if child.is_dir() and _is_sbd_dir(child):
                 continue
-            if not child.is_file():
+            if child.is_dir() and _is_thunderbird_maildir(child):
+                name = child.name
+            elif not child.is_file():
                 continue
-            if _is_excluded_sidecar(child.name):
-                continue
-            name = child.name
+            else:
+                if _is_excluded_sidecar(child.name):
+                    continue
+                name = child.name
             if include_lower is not None:
                 if name not in include_list and name.lower() not in include_lower:
                     continue
@@ -275,6 +315,8 @@ def list_reddit_folder_names(
 
 def count_messages_fast(mbox_path: Path) -> tuple[int | None, str | None]:
     """Count messages without parsing bodies."""
+    if _is_thunderbird_maildir(mbox_path):
+        return _maildir_message_count(mbox_path)
     try:
         mbox = mailbox.mbox(str(mbox_path), create=False)
         try:

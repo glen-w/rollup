@@ -599,6 +599,46 @@ def parse_message(
     )
 
 
+def _is_thunderbird_maildir(path: Path) -> bool:
+    from rollup.discovery import _is_thunderbird_maildir
+
+    return _is_thunderbird_maildir(path)
+
+
+def _iter_parsed_maildir(
+    maildir_root: Path,
+    folder_name: str,
+    relative_folder_path: str,
+    max_body_chars: int,
+    max_display_links: int,
+) -> Iterator[tuple[ParsedMessage | None, str | None]]:
+    from email import message_from_bytes
+
+    cur = maildir_root / "cur"
+    try:
+        paths = sorted(
+            (p for p in cur.iterdir() if p.is_file() and not p.name.startswith(".")),
+            key=lambda p: p.name.lower(),
+        )
+    except OSError as exc:
+        yield None, f"maildir open failed: {exc}"
+        return
+    for eml_path in paths:
+        try:
+            raw = eml_path.read_bytes()
+            msg = message_from_bytes(raw)
+            parsed = parse_message(
+                msg,
+                folder_name,
+                relative_folder_path,
+                max_body_chars,
+                max_display_links,
+            )
+            yield parsed, None
+        except Exception as exc:
+            yield None, str(exc)
+
+
 def iter_parsed_messages(
     mbox_path: Path,
     folder_name: str,
@@ -606,7 +646,16 @@ def iter_parsed_messages(
     max_body_chars: int,
     max_display_links: int,
 ) -> Iterator[tuple[ParsedMessage | None, str | None]]:
-    """Yield (message, error) per mbox entry."""
+    """Yield (message, error) per mbox or Thunderbird maildir entry."""
+    if _is_thunderbird_maildir(mbox_path):
+        yield from _iter_parsed_maildir(
+            mbox_path,
+            folder_name,
+            relative_folder_path,
+            max_body_chars,
+            max_display_links,
+        )
+        return
     try:
         mbox = mailbox.mbox(str(mbox_path), create=False)
     except Exception as exc:

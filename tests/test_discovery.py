@@ -61,6 +61,24 @@ def test_build_inventory_counts() -> None:
     mbox.close()
 
 
+def test_thunderbird_maildir_discovered(tmp_path: Path) -> None:
+    root = tmp_path / "Newsletters.sbd"
+    root.mkdir()
+    md = root / "brainfood"
+    (md / "cur").mkdir(parents=True)
+    (md / "cur" / "1.eml").write_bytes(
+        b"From test@example.com Mon Jan  1 00:00:00 2024\n"
+        b"Subject: Hi\n\nBody\n"
+    )
+    (root / "brainfood.msf").write_text("index")
+    folders = list(iter_mbox_files(root))
+    names = {f.folder_name for f in folders}
+    assert "brainfood" in names
+    inv = build_inventory(root)
+    brain = next(e for e in inv if e.folder.folder_name == "brainfood")
+    assert brain.message_count == 1
+
+
 def test_dotted_mbox_name_discovered(tmp_path: Path) -> None:
     root = tmp_path / "Newsletters.sbd"
     root.mkdir()
