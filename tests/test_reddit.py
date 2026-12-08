@@ -576,3 +576,77 @@ def test_schema_v15_source_fetch_cache(tmp_path: Path) -> None:
         ).fetchone()
         assert row is not None, table
     conn.close()
+
+
+def test_reddit_catalog_replace_list_and_count(tmp_path: Path) -> None:
+    from rollup.reddit.catalog import catalog_count, list_catalog, replace_catalog
+    from rollup.reddit.models import RedditCatalogEntry
+
+    conn = init_db(tmp_path / "rollup.db")
+    assert catalog_count(conn) == 0
+    assert list_catalog(conn) == ()
+
+    fetched = datetime(2026, 3, 1, 12, 0, tzinfo=timezone.utc)
+    first = (
+        RedditCatalogEntry(
+            name="python",
+            title="Python",
+            over_18=False,
+            fetched_at=fetched,
+        ),
+        RedditCatalogEntry(
+            name="nsfw",
+            title=None,
+            over_18=True,
+            fetched_at=fetched,
+        ),
+    )
+    replace_catalog(conn, first)
+    conn.commit()
+    assert catalog_count(conn) == 2
+    listed = list_catalog(conn)
+    assert [e.name for e in listed] == ["nsfw", "python"]
+    assert listed[0].over_18 is True
+    assert listed[1].title == "Python"
+    assert listed[1].fetched_at == fetched
+
+    # Naive timestamps are treated as UTC on read.
+    conn.execute(
+        """
+        INSERT INTO reddit_sub_catalog (name, title, over_18, fetched_at)
+        VALUES ('rust', 'Rust', 0, ?)
+        """,
+        ("2026-04-01T00:00:00",),
+    )
+    conn.commit()
+    rust = [e for e in list_catalog(conn) if e.name == "rust"][0]
+    assert rust.fetched_at.tzinfo is not None
+    assert rust.fetched_at.utcoffset().total_seconds() == 0
+
+    replace_catalog(conn, ())
+    conn.commit()
+    assert catalog_count(conn) == 0
+    assert list_catalog(conn) == ()
+    conn.close()
+
+
+def test_reddit_catalog_respects_limit(tmp_path: Path) -> None:
+    from rollup.reddit.catalog import list_catalog, replace_catalog
+    from rollup.reddit.models import RedditCatalogEntry
+
+    conn = init_db(tmp_path / "rollup.db")
+    fetched = datetime(2026, 5, 1, tzinfo=timezone.utc)
+    entries = tuple(
+        RedditCatalogEntry(
+            name=f"sub{i:02d}",
+            title=f"Sub {i}",
+            over_18=False,
+            fetched_at=fetched,
+        )
+        for i in range(5)
+    )
+    replace_catalog(conn, entries)
+    conn.commit()
+    limited = list_catalog(conn, limit=2)
+    assert [e.name for e in limited] == ["sub00", "sub01"]
+    conn.close()

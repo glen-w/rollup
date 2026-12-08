@@ -247,3 +247,72 @@ def test_validate_read_root_case_insensitive_newsletters_discovery(
         tmp_path / "logs",
     )
     assert any("live Thunderbird" in w for w in warnings)
+
+
+def test_nearest_existing_parent_walks_missing(tmp_path: Path) -> None:
+    from rollup.safety import nearest_existing_parent
+
+    base = tmp_path / "exists"
+    base.mkdir()
+    missing = base / "a" / "b" / "c.txt"
+    assert nearest_existing_parent(missing) == base.resolve()
+    assert nearest_existing_parent(base) == base.resolve()
+
+
+def test_validate_mail_root_relationship_requires_containment(tmp_path: Path) -> None:
+    from rollup.safety import validate_mail_root_relationship
+
+    mail = tmp_path / "mail"
+    mail.mkdir()
+    nested = mail / "Newsletters.sbd"
+    nested.mkdir()
+    validate_mail_root_relationship(nested, mail)
+    validate_mail_root_relationship(mail, mail)
+    other = tmp_path / "other"
+    other.mkdir()
+    with pytest.raises(SafetyError, match="must be inside mail root"):
+        validate_mail_root_relationship(other, mail)
+
+
+def test_assert_safe_write_paths_dual_rejects_outside_newsletter(
+    tmp_path: Path,
+) -> None:
+    from rollup.safety import assert_safe_write_paths_dual
+
+    mail = tmp_path / "mail"
+    root = mail / "Newsletters.sbd"
+    root.mkdir(parents=True)
+    with pytest.raises(SafetyError, match="not inside mail root"):
+        assert_safe_write_paths_dual(tmp_path / "elsewhere", mail, tmp_path / "out")
+
+    with pytest.raises(SafetyError, match="protected root"):
+        assert_safe_write_paths_dual(root, mail, root / "digest.md")
+
+    assert_safe_write_paths_dual(
+        root,
+        mail,
+        tmp_path / "out" / "digest.md",
+        tmp_path / "state" / "rollup.db",
+    )
+
+
+def test_collect_writable_run_paths_includes_sqlite_sidecars(tmp_path: Path) -> None:
+    from rollup.safety import collect_writable_run_paths
+
+    out = tmp_path / "out"
+    state = tmp_path / "state"
+    logs = tmp_path / "logs"
+    paths = collect_writable_run_paths(
+        output_dir=out,
+        state_dir=state,
+        log_dir=logs,
+        extra=(tmp_path / "extra.json",),
+    )
+    as_str = {str(p) for p in paths}
+    assert str(out) in as_str
+    assert str(state / "rollup.db") in as_str
+    assert str(state / "rollup.db-wal") in as_str
+    assert str(state / "rollup.db-shm") in as_str
+    assert str(state / "rollup.lock") in as_str
+    assert str(out / "latest.md") in as_str
+    assert str(tmp_path / "extra.json") in as_str

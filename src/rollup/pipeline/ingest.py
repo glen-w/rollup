@@ -513,7 +513,7 @@ def stage_parse_reddit(
                         if stale_sub is not None:
                             posts_by_sub[sub_name] = resolve_stale_sub_posts(
                                 conn,
-                                sub,
+                                stale_sub,
                                 config.reddit,
                                 config.lookback_days,
                                 snapshot,
@@ -749,11 +749,16 @@ def stage_enrich_scholar(
                 count=paper_count,
             )
         )
+    expanded = len(messages) - len(parse_result.messages)
+    seen = parse_result.counts.messages_seen + max(expanded, 0)
+    parsed = len(messages)
+    if parsed > seen:
+        seen = parsed
     return ParseResult(
         messages=tuple(messages),
         counts=ParseCounts(
-            messages_seen=parse_result.counts.messages_seen,
-            messages_parsed=len(messages),
+            messages_seen=seen,
+            messages_parsed=parsed,
             parse_fatal_errors=parse_result.counts.parse_fatal_errors,
             parse_anomalies=parse_result.counts.parse_anomalies,
             folders_failed=parse_result.counts.folders_failed,

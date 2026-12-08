@@ -16,6 +16,13 @@ import requests
 from rollup.error_sanitize import sanitize_provider_message
 from rollup.linkedin.config import LinkedInSearch
 from rollup.linkedin.models import LinkedInPost
+from rollup.linkedin.guard import (
+    LinkedInBotWall,
+    html_block_reason,
+    pace,
+    raise_if_tripped,
+    trip,
+)
 from rollup.linkedin.session import (
     LinkedInSessionError,
     build_linkedin_session,
@@ -366,19 +373,18 @@ def _posts_from_embedded_json(html: str) -> list[LinkedInPost]:
 
 
 def _check_response_status(response: requests.Response) -> None:
-    if response.status_code == 401:
-        raise LinkedInFetchError("LinkedIn returned 401 (session expired or invalid)")
-    if response.status_code == 429:
-        raise LinkedInFetchError("LinkedIn returned 429 (rate limited)")
+    blocked = html_block_reason(response)
+    if blocked:
+        try:
+            trip(blocked)
+        except LinkedInBotWall as exc:
+            raise LinkedInFetchError(str(exc)) from exc
+    if response.status_code in (301, 302, 303, 307, 308):
+        raise LinkedInFetchError("LinkedIn redirected — refresh session cookie")
     if response.status_code >= 400:
         raise LinkedInFetchError(
             f"LinkedIn HTTP {response.status_code}: "
             f"{sanitize_provider_message(response.text[:200])}"
-        )
-    lowered = response.text[:8000].lower()
-    if "authwall" in lowered or "checkpoint" in lowered or "security verification" in lowered:
-        raise LinkedInFetchError(
-            "LinkedIn checkpoint or login wall detected — refresh session cookie"
         )
 
 
@@ -427,7 +433,11 @@ class HttpLinkedInClient:
                 sep = "&" if "?" in url else "?"
                 page_url = f"{url}{sep}start={start}"
             try:
-                response = session.get(page_url, timeout=REQUEST_TIMEOUT)
+                raise_if_tripped()
+                pace()
+                response = session.get(page_url, timeout=REQUEST_TIMEOUT, allow_redirects=False)
+            except LinkedInBotWall as exc:
+                raise LinkedInFetchError(str(exc)) from exc
             except requests.RequestException as exc:
                 raise LinkedInFetchError(
                     sanitize_provider_message(str(exc))

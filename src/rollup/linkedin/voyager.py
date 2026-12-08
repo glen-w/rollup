@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import logging
 import re
-import time
 from datetime import datetime, timezone
 from typing import Any
 
@@ -17,6 +16,13 @@ import requests
 
 from rollup.error_sanitize import sanitize_provider_message
 from rollup.linkedin.models import LinkedInPost
+from rollup.linkedin.guard import (
+    LinkedInBotWall,
+    pace,
+    raise_if_tripped,
+    trip,
+    voyager_block_reason,
+)
 from rollup.linkedin.session import voyager_headers
 
 logger = logging.getLogger(__name__)
@@ -35,7 +41,11 @@ _MEMBER_URN_RE = re.compile(r"urn:li:(?:member|fsd_profile):([A-Za-z0-9_-]+)")
 
 
 class VoyagerFetchError(RuntimeError):
-    """Voyager HTTP or parse failure."""
+    """Voyager HTTP or parse failure. ``fatal`` means stop the whole run."""
+
+    def __init__(self, message: str, *, fatal: bool = False) -> None:
+        super().__init__(message)
+        self.fatal = fatal
 
 
 def _activity_id_from_value(value: object) -> str | None:
@@ -269,18 +279,25 @@ def fetch_member_updates(
             "start": str(start),
         }
         try:
+            raise_if_tripped()
+            pace()
             response = session.get(
                 PROFILE_UPDATES_URL,
                 params=params,
                 timeout=REQUEST_TIMEOUT,
                 headers=voyager_headers(session),
+                allow_redirects=False,
             )
+        except LinkedInBotWall as exc:
+            raise VoyagerFetchError(str(exc), fatal=True) from exc
         except requests.RequestException as exc:
             raise VoyagerFetchError(sanitize_provider_message(str(exc))) from exc
-        if response.status_code == 401:
-            raise VoyagerFetchError("LinkedIn Voyager 401 (session expired or invalid)")
-        if response.status_code == 429:
-            raise VoyagerFetchError("LinkedIn returned 429 (rate limited)")
+        blocked = voyager_block_reason(response)
+        if blocked:
+            try:
+                trip(blocked)
+            except LinkedInBotWall as exc:
+                raise VoyagerFetchError(str(exc), fatal=True) from exc
         if response.status_code >= 400:
             raise VoyagerFetchError(
                 f"LinkedIn Voyager HTTP {response.status_code}: "
@@ -289,6 +306,8 @@ def fetch_member_updates(
         try:
             payload = response.json()
         except ValueError as exc:
+            if voyager_block_reason(response):
+                raise VoyagerFetchError("LinkedIn Voyager returned a bot wall", fatal=True) from exc
             raise VoyagerFetchError("LinkedIn Voyager returned non-JSON") from exc
         batch = posts_from_profile_updates_payload(
             payload, fallback_member_id=member_id
@@ -297,8 +316,6 @@ def fetch_member_updates(
             break
         posts.extend(batch)
         start += POSTS_PER_PAGE
-        if page + 1 < MAX_PAGES_PER_MEMBER:
-            time.sleep(BACKOFF_SECONDS)
     return posts[:max_posts]
 
 
@@ -318,6 +335,8 @@ def fetch_from_member_posts(
         try:
             batch = fetch_member_updates(session, member_id, max_posts=min(20, remaining))
         except VoyagerFetchError as exc:
+            if exc.fatal:
+                raise
             failures += 1
             logger.warning(
                 "LinkedIn Voyager failed for member %s: %s",
@@ -335,7 +354,7 @@ def fetch_from_member_posts(
             if remaining <= 0:
                 break
         if i + 1 < len(ids) and remaining > 0:
-            time.sleep(BACKOFF_SECONDS)
+            pace(8.0, 18.0)
     if not posts and failures:
         raise VoyagerFetchError(
             "LinkedIn Voyager failed for every fromMember in this search"

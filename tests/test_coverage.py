@@ -84,3 +84,127 @@ def test_apply_coverage_preserves_keys() -> None:
     assert included_message_keys(dated) == ("a", "b")
     assert undated == ()
     assert isinstance(clusters, tuple)
+
+
+def test_apply_coverage_llm_theme_overrides() -> None:
+    a = _entry(
+        "mail-1",
+        "Local-first tools ship",
+        "https://example.com/a",
+        "mail:src",
+    )
+    b = _entry(
+        "li-1",
+        "Local-first tools ship",
+        "https://example.com/a?utm_campaign=x",
+        "linkedin:src",
+        folder="linkedin",
+    )
+
+    def complete(_prompt: str) -> str:
+        # Cluster id is deterministic from member keys; pull it from clustering first.
+        clusters = cluster_entries((a, b))
+        cid = clusters[0].cluster_id
+        return (
+            '{"items":[{"cluster_id":"%s","theme_label":"Local-first shipping"},'
+            '{"cluster_id":"ignored","theme_label":"nope"},'
+            '{"cluster_id":"%s","theme_label":"  "},'
+            'null,'
+            '{"theme_label":"missing id"}]}' % (cid, cid)
+        )
+
+    dated, undated, clusters = apply_coverage(
+        (a, b),
+        (),
+        allow_llm=True,
+        complete=complete,
+    )
+    assert undated == ()
+    assert len(clusters) == 1
+    assert clusters[0].theme_label == "Local-first shipping"
+    assert included_message_keys(dated) == ("mail-1", "li-1")
+
+
+def test_apply_coverage_llm_failure_falls_back() -> None:
+    a = _entry(
+        "mail-1",
+        "Local-first tools ship",
+        "https://example.com/a",
+        "mail:src",
+    )
+    b = _entry(
+        "li-1",
+        "Local-first tools ship",
+        "https://example.com/a",
+        "linkedin:src",
+        folder="linkedin",
+    )
+    baseline = cluster_entries((a, b))[0].theme_label
+
+    def boom(_prompt: str) -> str:
+        raise RuntimeError("llm down")
+
+    _, _, clusters = apply_coverage(
+        (a, b),
+        (),
+        allow_llm=True,
+        complete=boom,
+    )
+    assert len(clusters) == 1
+    assert clusters[0].theme_label == baseline
+
+
+def test_apply_coverage_llm_invalid_json_ignored() -> None:
+    a = _entry(
+        "mail-1",
+        "Local-first tools ship",
+        "https://example.com/a",
+        "mail:src",
+    )
+    b = _entry(
+        "li-1",
+        "Local-first tools ship",
+        "https://example.com/a",
+        "linkedin:src",
+        folder="linkedin",
+    )
+    baseline = cluster_entries((a, b))[0].theme_label
+
+    def bad_json(_prompt: str) -> str:
+        return "not-json"
+
+    _, _, clusters = apply_coverage(
+        (a, b),
+        (),
+        allow_llm=True,
+        complete=bad_json,
+    )
+    assert clusters[0].theme_label == baseline
+
+
+def test_apply_coverage_llm_non_list_payload_ignored() -> None:
+    a = _entry(
+        "mail-1",
+        "Local-first tools ship",
+        "https://example.com/a",
+        "mail:src",
+    )
+    b = _entry(
+        "li-1",
+        "Local-first tools ship",
+        "https://example.com/a",
+        "linkedin:src",
+        folder="linkedin",
+    )
+    baseline = cluster_entries((a, b))[0].theme_label
+
+    def odd(_prompt: str) -> str:
+        return '{"items":{"cluster_id":"x","theme_label":"y"}}'
+
+    _, _, clusters = apply_coverage(
+        (a, b),
+        (),
+        allow_llm=True,
+        complete=odd,
+    )
+    assert clusters[0].theme_label == baseline

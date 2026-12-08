@@ -179,3 +179,17 @@ def test_cadence_skips_non_positive_and_huge_gaps():
     est = estimate_cadence(dates)
     assert est.sample_count == 8
     assert est.label in {"daily", "several_per_week", "irregular"}
+
+
+def test_cadence_several_per_week_and_irregular_labels():
+    base = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    several = [base + timedelta(days=3 * i) for i in range(5)]
+    est_s = estimate_cadence(several)
+    assert est_s.label == "several_per_week"
+
+    # Median gap > 9 days maps to irregular (still under the 90-day skip).
+    irregular = [base + timedelta(days=10 * i) for i in range(5)]
+    est_i = estimate_cadence(irregular)
+    assert est_i.label == "irregular"
+    assert est_i.median_hours is not None
+    assert est_i.median_hours > 216
