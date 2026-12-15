@@ -24,6 +24,7 @@ from rollup.reddit.config import (
     normalize_sub_name,
 )
 from rollup.reddit.fetch import SUB_FETCH_BACKOFF_SECONDS, reddit_fetch_eta_phrase
+from rollup.reddit.suspend import reddit_ingest_suspended, reddit_suspend_notice
 from rollup.state import connect_db_mutator
 from rollup.web.config import load_web_config_document
 from rollup.web.csrf import validate_csrf_token as csrf_ok
@@ -160,6 +161,8 @@ def reddit_index():
     return render_template(
         "reddit/index.html",
         reddit=reddit,
+        reddit_suspended=reddit_ingest_suspended(),
+        reddit_suspend_notice=reddit_suspend_notice(),
         subs=subs_sorted,
         sorts=REDDIT_SORTS,
         modes=REDDIT_MODES,
@@ -180,6 +183,19 @@ def reddit_save():
         flash(str(exc), "error")
         return redirect(url_for("reddit.reddit_index"))
     reddit = _reddit_from_form(doc.loaded.reddit)
+    if reddit_ingest_suspended():
+        if reddit.enabled:
+            flash(reddit_suspend_notice(), "warning")
+        reddit = RedditConfig(
+            enabled=False,
+            layout=reddit.layout,
+            sort=reddit.sort,
+            limit=reddit.limit,
+            mode=reddit.mode,
+            time_filter=reddit.time_filter,
+            fetch_ttl_hours=reddit.fetch_ttl_hours,
+            subs=reddit.subs,
+        )
     patch = ConfigPatch(reddit=reddit)
     issues = validate_patch(patch, base=doc.loaded)
     if any(i.severity == "error" for i in issues):

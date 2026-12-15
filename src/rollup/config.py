@@ -143,6 +143,15 @@ class Config:
     @property
     def reddit_enabled(self) -> bool:
         """True when Reddit fetch is enabled (--reddit / [reddit].enabled)."""
+        from rollup.reddit.suspend import reddit_ingest_suspended
+
+        if reddit_ingest_suspended():
+            return False
+        return not self.no_reddit
+
+    @property
+    def reddit_requested(self) -> bool:
+        """User/config asked for Reddit (--reddit / [reddit].enabled), ignoring suspend."""
         return not self.no_reddit
 
     @property

@@ -142,7 +142,7 @@ fetches, `--scholar-mode detailed`, or `--ollama`.
 | Source | Enable | Credentials |
 |--------|--------|-------------|
 | LinkedIn `fromMember` | `--linkedin` or `[linkedin].enabled` | `ROLLUP_LINKEDIN_*` in `~/.config/rollup/env` (never TOML) |
-| Reddit listings | `--reddit` or `[reddit].enabled` | None by default. Optional OAuth: `ROLLUP_REDDIT_*` in the same env file |
+| Reddit listings | **Suspended** — flags ignored; see [ROADMAP](docs/ROADMAP.md#reddit-ingest-resume) | OAuth resume: `ROLLUP_REDDIT_*` in `~/.config/rollup/env` |
 | Gmail labels (read-only API) | `--gmail` or `[gmail].enabled` | `ROLLUP_GMAIL_CLIENT_ID/SECRET` in the env file + one-time `rollup gmail auth` (`gmail.readonly` scope; token in `state_dir`) |
 | Webpage articles | default on; `--no-webpage` to skip | None (HTTPS fetch at digest time) |
 | Google Scholar alerts | `--scholar-mode detailed` or `[scholar].mode = "detailed"` | None (HTTPS fetch of paper pages; mail already in Thunderbird) |

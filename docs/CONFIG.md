@@ -321,7 +321,9 @@ How to copy cookies and run: [EXAMPLES.md](EXAMPLES.md#linkedin-content-searches
 
 ## Reddit subreddits (optional)
 
-Opt-in like LinkedIn: off unless `[reddit].enabled = true` and/or `--reddit`.
+> **Suspended 2025-12-15:** Listing ingest is **off in this release** (`REDDIT_INGEST_SUSPENDED` in `src/rollup/reddit/suspend.py`). `[reddit].enabled`, `--reddit`, and `--reddit-refresh` are ignored until [ROADMAP — Reddit ingest resume](ROADMAP.md#reddit-ingest-resume) ships. Sub config and cache remain; digests are mail + other sources only.
+
+Opt-in like LinkedIn: off unless `[reddit].enabled = true` and/or `--reddit` (when ingest is not suspended).
 
 Fetch uses a **transport ladder** (first success wins): optional **OAuth JSON** (when env credentials are set) → **public JSON** → **www RSS** → **old.reddit RSS**. No Reddit account is required. Sorts `rising` and `controversial` map to `hot` on RSS/JSON listing paths. Unauthenticated feeds are often rate-limited (~1 request per minute per sub).
 
@@ -345,17 +347,27 @@ limit = 5
 # display_name / emoji / accent / order work like [folders.*]
 ```
 
-### Optional OAuth (environment only)
+### Optional auth (environment only)
 
-A Reddit **script app** is optional. When all four variables are set, Rollup tries `oauth.reddit.com` JSON first (then falls through the public ladder). Never put them in TOML or Settings. They belong in `~/.config/rollup/env` (or `ROLLUP_ENV_FILE`) next to LinkedIn cookies:
+Public JSON/RSS is often **403** without auth. Configure **one** of these in `~/.config/rollup/env` (never TOML):
+
+**OAuth app (recommended)** — create a [reddit app](https://www.reddit.com/prefs/apps) (script or web). Client id + secret only → `client_credentials` grant; add username + password for the script-app password grant instead.
 
 ```bash
-# ~/.config/rollup/env
 ROLLUP_REDDIT_CLIENT_ID=…
 ROLLUP_REDDIT_CLIENT_SECRET=…
+# optional for password grant:
 ROLLUP_REDDIT_USERNAME=…
 ROLLUP_REDDIT_PASSWORD=…
 ```
+
+**Browser session** — DevTools → Application → Cookies → `reddit_session` for `.reddit.com`:
+
+```bash
+ROLLUP_REDDIT_SESSION=…
+```
+
+Optional: `ROLLUP_REDDIT_USER_AGENT=web:rollup:1.0 (by /u/yourname)` if Reddit still blocks (default uses `ROLLUP_REDDIT_USERNAME` when set).
 
 ### Behaviour
 

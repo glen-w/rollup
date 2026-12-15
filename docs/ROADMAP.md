@@ -344,6 +344,37 @@ material joins an edition that already knows how to rank, cluster, and
 introduce it. Each is specified here so a partial implementation cannot grow
 reader chrome “just for now.”
 
+### Reddit ingest resume {#reddit-ingest-resume}
+
+**Suspended 2025-12-15.** Listing ingest is off in code (`reddit/suspend.py`:
+`REDDIT_INGEST_SUSPENDED = true`). `--reddit`, `[reddit].enabled`, and
+`--reddit-refresh` are ignored; digests do not contact Reddit and do not mark
+`partial: reddit` for fetch failure. Subreddit config and SQLite listing cache
+remain so a future resume does not wipe setup.
+
+**Why:** Unauthenticated `www.reddit.com` JSON and RSS now return 403 / empty
+placeholder feeds from typical residential IPs. `ROLLUP_REDDIT_SESSION` alone
+does not clear the wall. Every `--reddit-refresh` run degraded `latest.*` even
+when stale cache repopulated the section.
+
+**Resume work (in order):**
+
+1. **OAuth-first ladder** — Treat `ROLLUP_REDDIT_CLIENT_ID` +
+   `ROLLUP_REDDIT_CLIENT_SECRET` (+ optional script-app user/pass) as the
+   supported path; verify `oauth.reddit.com` JSON before public WWW.
+2. **Doctor + web honesty** — Surface “suspended / OAuth missing / probe OK” on
+   `rollup doctor` and `/reddit` (not only at digest time).
+3. **Degradation policy** — When every sub falls back to `reddit_cache_stale`
+   with usable posts, do not set `reddit_degraded` or block `latest.*` (or add
+   `--allow-partial-latest` only for Reddit stale).
+4. **Session cookies** — Either document full browser cookie export or drop
+   single-cookie `ROLLUP_REDDIT_SESSION` if OAuth covers listings.
+5. **Flip suspend** — Set `REDDIT_INGEST_SUSPENDED = False` after CI proves one
+   fixture sub fetch via OAuth (no live network in default `make check`).
+
+Until then, operators who still want Reddit prose in a sitting should read the
+last good dated digest or point `latest.md` at a dated artifact manually.
+
 ### RSS as an ingest transport
 
 **Shipped** in 0.12 as `[rss]` / `--rss` / `GET /rss`. Same slot as LinkedIn and Reddit: include this publication in the window. Not an inbox.

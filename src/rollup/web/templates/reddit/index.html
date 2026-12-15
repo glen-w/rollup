@@ -8,7 +8,10 @@
     <p class="page-lede">Public subreddits rolled into the briefing. Fetch uses a public JSON/RSS ladder — no account required. GET never contacts Reddit.</p>
   </div>
 </div>
-{% if reddit_fetch_eta %}
+{% if reddit_suspended %}
+<div class="banner banner-warning"><strong>Reddit ingest suspended.</strong> {{ reddit_suspend_notice }} You can still edit sub lists; they will not fetch until ingest resumes.</div>
+{% endif %}
+{% if reddit_fetch_eta and not reddit_suspended %}
 <div class="banner banner-info">{{ enabled_sub_count }} enabled sub{{ 's' if enabled_sub_count != 1 else '' }}: {% if reddit_fetch_eta == 'cached' %}<strong>cached</strong> (no network fetch within TTL){% else %}<strong>{{ reddit_fetch_eta }}</strong> fetch{% endif %} ({{ reddit_backoff_seconds }}s between subs when fetching). HTTP 429 adds extra wait.</div>
 {% endif %}
 <details class="card">
@@ -26,8 +29,8 @@
     <div class="card-body">
       <label class="field-inline">
         <input type="hidden" name="reddit_enabled" value="0">
-        <input type="checkbox" name="reddit_enabled" value="1" {% if reddit.enabled %}checked{% endif %}>
-        <span>Enable Reddit fetch on digest runs</span>
+        <input type="checkbox" name="reddit_enabled" value="1" {% if reddit.enabled and not reddit_suspended %}checked{% endif %} {% if reddit_suspended %}disabled{% endif %}>
+        <span>Enable Reddit fetch on digest runs{% if reddit_suspended %} (suspended){% endif %}</span>
       </label>
       <div class="field-row">
         <label class="field field-narrow">

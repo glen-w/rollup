@@ -180,6 +180,8 @@ RSS ingest is opt-in (`[rss].enabled` or `--rss`). `rollup doctor` reports `rss_
 
 ### Reddit fetch failed (429 / missing sub)
 
+> **2025-12-15:** If you are on a current tree with **Reddit ingest suspended**, digests **do not fetch** Reddit at all (`--reddit` logs a warning and is ignored). This section applies when ingest is turned back on (`REDDIT_INGEST_SUSPENDED = False` in `reddit/suspend.py`). Resume plan: [ROADMAP — Reddit ingest resume](ROADMAP.md#reddit-ingest-resume).
+
 Rollup fetches public subreddit listings via a transport ladder: **OAuth JSON** (when env credentials are set) → **public JSON** → **www RSS** → **old.reddit RSS**. Unauthenticated feeds are often rate-limited (~1 request per minute per IP).
 
 ```bash
@@ -190,6 +192,6 @@ rollup digest --reddit --lookback-days 7
 - **404:** subreddit does not exist or name is wrong — not retried. Check `/reddit` or `[reddit.subs.*]` in TOML.
 - **Subs whose names start with `r`:** older builds mangled names like `raspberry_pi` → `aspberry_pi` (bad `lstrip("r/")`). Upgrade fixes this; if TOML has `[reddit.subs.aspberry_pi]`, rename to `raspberry_pi`.
 - **Stale listing / skipped RSS:** default `fetch_ttl_hours = 24` reuses the last snapshot. Use `--reddit-refresh` or set `[reddit].fetch_ttl_hours = 0`.
-- **Optional OAuth (script app):** set in the environment (never TOML): `ROLLUP_REDDIT_CLIENT_ID`, `ROLLUP_REDDIT_CLIENT_SECRET`, `ROLLUP_REDDIT_USERNAME`, `ROLLUP_REDDIT_PASSWORD`. When all four are set, Rollup uses `oauth.reddit.com` JSON first. Same `~/.config/rollup/env` file as LinkedIn cookies.
+- **Optional OAuth:** set in `~/.config/rollup/env` (never TOML). With **only** `ROLLUP_REDDIT_CLIENT_ID` + `ROLLUP_REDDIT_CLIENT_SECRET`, Rollup uses **client_credentials** (read-only public listings). With username + password too, it uses the script-app **password** grant instead. Add `ROLLUP_REDDIT_USER_AGENT` if Reddit still 403s (default: `web:rollup:VERSION (by /u/USERNAME)` when username is set).
 - **Reddit-only run (`--folder reddit:feed` and no mbox):** fetch failure is **exit 1**, not partial.
 - **Dry-run / Settings GET:** never contacts Reddit.

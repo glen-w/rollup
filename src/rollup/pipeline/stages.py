@@ -332,6 +332,10 @@ def _run_core_stages(session: _DigestSession) -> DigestRunResult | None:
         run_options.dry_run,
         config.no_ollama,
     )
+    if config.reddit_requested and not config.reddit_enabled:
+        from rollup.reddit.suspend import reddit_suspend_notice
+
+        logger.warning("%s", reddit_suspend_notice())
     if discovery.reddit_subs:
         from rollup.reddit.cache import count_subs_needing_fetch
         from rollup.reddit.fetch import reddit_fetch_eta_log_line
